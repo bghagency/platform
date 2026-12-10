@@ -14,6 +14,7 @@ start({
     const seeAll = ['admin', 'ceo'].includes(m.role);
     const cards = [
       { href: 'manage.html', icon: 'film', title: 'toolManage', desc: 'toolManageDesc', stats: [`${t('myTasks')}: <b>${mine}</b>`, `${t('inProgress')}: <b>${d.videos.filter(v => v.status !== 'posted').length}</b>`] },
+      { href: 'review.html', icon: 'play', title: 'toolReview', desc: 'toolReviewDesc', stats: [`${t('versions')}: <b>${(d.cuts || []).length}</b>`] },
       { href: 'earnings.html', icon: 'wallet', title: 'toolEarnings', desc: 'toolEarningsDesc', stats: [seeAll ? `${t('totalOwed')}: <b>${fmtMoney(teamOwed)}</b>` : `${t('owed')}: <b>${fmtMoney(earned - paid)}</b>`] },
     ];
     if (['admin', 'manager', 'smm', 'ceo'].includes(m.role)) cards.push({ href: 'team.html', icon: 'users', title: 'toolTeam', desc: 'toolTeamDesc', stats: m.role === 'admin' ? [`${t('requests')}: <b>${d.profiles.filter(p => p.role === 'pending' && p.active).length}</b>`] : [] });

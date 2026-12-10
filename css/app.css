@@ -475,3 +475,85 @@ a.ref-chip { text-decoration: none; }
 .req .grow { min-width: 0; } .req b { font-weight: 600; }
 .req .row .btn.primary { flex: 1; }
 .noanim .req { animation: none !important; }
+
+/* ── Notifications bell ── */
+.bell-w { position: relative; }
+.bell { position: relative; color: var(--paper); }
+.bell.has { border-color: rgba(239,90,63,.5); }
+.bell .badge { position: absolute; top: -5px; inset-inline-end: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--red-hi); color: #fff; font-size: .66rem; font-weight: 600; display: grid; place-items: center; animation: pop .5s var(--snap) both; }
+.notif-panel { position: absolute; top: calc(100% + 10px); inset-inline-end: 0; width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.55); overflow: hidden; z-index: 40; transform-origin: top; animation: pop .45s var(--snap) both; }
+[dir=rtl] .notif-panel { inset-inline-end: -50px; }
+.np-h { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.np-perm { margin: 10px 12px 0; padding: 9px 12px; border-radius: 12px; border: 1px dashed var(--line-2); background: none; cursor: pointer; text-align: start; font-size: .84rem; color: var(--paper); }
+.np-perm:hover { border-color: var(--red-text); }
+.np-list { overflow-y: auto; padding: 6px; }
+.np-i { display: flex; gap: 10px; width: 100%; text-align: start; padding: 10px; border: 0; border-radius: 12px; background: none; cursor: pointer; align-items: flex-start; animation: rise .5s var(--snap) both; animation-delay: calc(var(--i) * 30ms); }
+.np-i:hover { background: var(--ink-3); }
+.np-i.new { background: rgba(156,48,30,.14); }
+.np-i .grow { display: grid; gap: 2px; min-width: 0; }
+.np-i b { font-weight: 500; font-size: .86rem; }
+.np-t { font-size: .86rem; color: var(--paper); font-weight: 600; overflow-wrap: anywhere; }
+.np-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .notif-panel { position: fixed; top: 64px; inset-inline: 12px; width: auto; }
+  [dir=rtl] .notif-panel { inset-inline-end: 12px; }
+}
+
+/* ── Editor progress ── */
+.prog { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--ink-3); border: 1px solid var(--line); }
+.prog-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.prog-top b { font-family: var(--display); font-size: 1.15rem; letter-spacing: .02em; }
+.pbar { height: 6px; border-radius: 6px; background: var(--ink-4); overflow: hidden; }
+.pbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--red-hi), var(--red-text)); border-radius: inherit; transform-origin: left; animation: barIn .9s var(--snap) both; }
+[dir=rtl] .pbar i { transform-origin: right; margin-inline-start: 0; }
+.prog-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pmini { display: inline-block; width: 54px; height: 4px; border-radius: 4px; background: var(--ink-4); overflow: hidden; vertical-align: middle; margin-inline-end: 4px; }
+.pmini i { display: block; height: 100%; background: var(--red-text); }
+.range { width: 100%; accent-color: var(--red-hi); height: 28px; }
+.prog-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ── Review page (Frame.io style) ── */
+.rv-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.rv-head .xbtn svg { transform: rotate(90deg); } [dir=rtl] .rv-head .xbtn svg { transform: rotate(-90deg); }
+.rv-t { margin: 0; font-size: clamp(1.4rem, 3vw, 2.2rem); line-height: 1.1; }
+.rv-head .kicker { margin: 0 0 4px; }
+.rv-vers { display: flex; gap: 4px; padding: 4px; border-radius: 999px; border: 1px solid var(--line); }
+.rv-vers a { padding: 4px 12px; border-radius: 999px; color: var(--muted); font-weight: 600; font-size: .85rem; }
+.rv-vers a.on { background: var(--paper); color: var(--ink); }
+.rv { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.rv-player { display: grid; gap: 10px; min-width: 0; }
+.rv-stage { position: relative; background: #000; border-radius: 16px; overflow: hidden; display: grid; place-items: center; min-height: 220px; max-height: 72vh; }
+.rv-video { display: block; width: 100%; max-height: 72vh; background: #000; cursor: pointer; }
+.rv-stage:fullscreen { max-height: none; border-radius: 0; } .rv-stage:fullscreen .rv-video { max-height: 100vh; height: 100%; }
+.rv-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--muted); font-size: .9rem; }
+.rv-track { position: relative; height: 26px; border-radius: 8px; background: var(--ink-3); cursor: pointer; touch-action: none; overflow: visible; }
+.rv-fill { position: absolute; inset: 0; background: rgba(192,55,31,.35); border-radius: inherit; transform: scaleX(0); transform-origin: left; }
+[dir=rtl] .rv-fill { transform-origin: right; }
+.rv-head-line { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--paper); margin-inline-start: -1px; pointer-events: none; }
+.rv-mark { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0; margin-inline-start: -6px; border-radius: 50%; border: 2px solid var(--ink); background: var(--warn); cursor: pointer; padding: 0; z-index: 2; transition: transform .2s var(--snap); }
+.rv-mark:hover { transform: scale(1.4); } .rv-mark.ok { background: var(--ok); opacity: .7; }
+.rv-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rv-b { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--ink-2); color: var(--paper); cursor: pointer; font-size: .9rem; }
+.rv-b.play { width: 46px; height: 46px; background: var(--red-hi); border-color: var(--red-hi); }
+.rv-b:hover { border-color: var(--paper); }
+.rv-tc { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: .92rem; color: var(--muted); }
+.rv-tc b { color: var(--paper); font-weight: 600; }
+.rv-add { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 10px; border-radius: 14px; background: var(--ink-2); border: 1px solid var(--line); }
+.rv-add textarea { min-height: 44px; resize: vertical; }
+.rv-at { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; padding: 6px 10px; border-radius: 999px; background: rgba(224,164,58,.14); color: var(--warn); white-space: nowrap; }
+.rv-side { background: var(--ink-2); border: 1px solid var(--line); border-radius: 18px; display: flex; flex-direction: column; max-height: calc(72vh + 120px); position: sticky; top: 90px; }
+.rv-side-h { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.rv-list { overflow-y: auto; padding: 8px; display: grid; gap: 6px; }
+.rv-c { display: flex; gap: 10px; padding: 10px; border-radius: 12px; background: var(--ink-3); animation: rise .5s var(--snap) both; animation-delay: calc(var(--i) * 25ms); }
+.rv-c.ok { opacity: .55; } .rv-c.ok p { text-decoration: line-through; text-decoration-color: rgba(255,255,255,.3); }
+.rv-c p { margin: 4px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
+.rv-c-tc { align-self: start; font-family: ui-monospace, Consolas, monospace; font-size: .76rem; padding: 4px 8px; border-radius: 8px; border: 0; background: rgba(224,164,58,.16); color: var(--warn); cursor: pointer; white-space: nowrap; }
+.rv-c-tc:hover { background: var(--warn); color: var(--ink); }
+.rv-c-who { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .rv-c-who b { font-weight: 500; font-size: .85rem; }
+@media (max-width: 900px) {
+  .rv { grid-template-columns: 1fr; }
+  .rv-side { position: static; max-height: none; }
+  .rv-add { grid-template-columns: 1fr auto; } .rv-at { grid-column: 1 / -1; justify-self: start; }
+  .rv-head #rv-dl { order: 5; }
+}
+.rv-track[dir=ltr] .rv-fill { transform-origin: left; }

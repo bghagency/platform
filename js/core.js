@@ -1,9 +1,9 @@
 // Shared frame for every tool page: login, header + tabs, modals, toasts, helpers.
 import { api, mode } from './api.js';
 import { REQUESTABLE } from './perms.js';
-import { t, setLang, getLang, LANGS, fmtDate } from './i18n.js';
+import { t, setLang, getLang, LANGS, fmtDate, fmtDateTime } from './i18n.js';
 
-export const S = { user: null, me: null, data: null, tab: null, filters: {}, extra: {} };
+export const S = { user: null, me: null, data: null, tab: null, filters: {}, extra: {}, notifs: [], bell: false };
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 let TOOL = null, lastTab = null;
@@ -49,6 +49,8 @@ const ICON = {
   users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   chev: '<path d="M6 9l6 6 6-6"/>',
+  play: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/>',
 };
 export const ic = (n, s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 
@@ -81,7 +83,7 @@ export const langSwitch = () => `<div class="langs">${Object.entries(LANGS).map(
 // ── data ──
 export async function refresh() {
   if (!S.user) return;
-  try { S.me = await api.me(S.user.id); if (S.me && S.me.role !== 'pending' && S.me.active) { S.data = await api.load(); await TOOL.load?.(); } } catch (e) { fail(e); }
+  try { S.me = await api.me(S.user.id); if (S.me && S.me.role !== 'pending' && S.me.active) { S.data = await api.load(); await TOOL.load?.(); await loadNotifs(); } } catch (e) { fail(e); }
   render();
   TOOL.afterRefresh?.();
 }
@@ -91,9 +93,53 @@ async function enter() {
   if (S.me && S.me.role !== 'pending' && S.me.active) await refresh(); else render();
 }
 
+// ── notifications ──
+const seen = new Set(); let seenReady = false;
+const vTitle = id => S.data?.videos.find(v => v.id === id)?.title || '';
+function notifText(n) {
+  const who = n.actor_id ? pname(n.actor_id) : 'BGH';
+  if (n.kind === 'new') return t('n_new', { who });
+  if (n.kind === 'posted') return t('n_posted');
+  if (n.kind === 'cut') return t('n_cut', { who });
+  if (n.kind === 'comment') return t('n_comment', { who });
+  if (n.to_status === 'editor_revision') return t('n_changes', { who });
+  return t('n_handoff', { who });
+}
+async function loadNotifs() {
+  try {
+    const list = await api.notifications();
+    if (seenReady) list.filter(n => !n.read && !seen.has(n.id)).forEach(sysNotify);
+    list.forEach(n => seen.add(n.id)); seenReady = true; S.notifs = list;
+  } catch { S.notifs = []; }
+}
+// A system notification while the website is open in another tab or in the background.
+function sysNotify(n) {
+  if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+  try {
+    const x = new Notification(notifText(n), { body: vTitle(n.video_id) + (n.note ? ' — ' + n.note : ''), icon: 'img/favicon.png', tag: String(n.id) });
+    x.onclick = () => { window.focus(); openNotif(n); x.close(); };
+  } catch { /* some phones only allow notifications from an installed app */ }
+}
+function openNotif(n) {
+  api.markRead([n.id]).catch(() => {});
+  location.href = n.cut_id ? 'review.html?cut=' + encodeURIComponent(n.cut_id) + (n.at_sec != null ? '&t=' + n.at_sec : '') : 'manage.html?v=' + encodeURIComponent(n.video_id) + '#mine';
+}
+const unread = () => S.notifs.filter(n => !n.read).length;
+function bellHtml() {
+  const u = unread();
+  return `<div class="bell-w"><button class="xbtn bell ${u ? 'has' : ''}" data-act="bell" aria-expanded="${S.bell}" title="${t('notifs')}">${ic('bell', 17)}${u ? `<span class="badge">${u > 9 ? '9+' : u}</span>` : ''}</button>
+    ${S.bell ? `<div class="notif-panel" role="dialog" aria-label="${t('notifs')}">
+      <div class="np-h"><b>${t('notifs')}</b><span class="spacer"></span>${u ? `<button class="linkbtn small" data-act="notif-all">${t('markAllRead')}</button>` : ''}</div>
+      ${'Notification' in window && Notification.permission === 'default' ? `<button class="np-perm" data-act="notif-perm">🔔 ${t('enableDeviceNotifs')}</button>` : ''}
+      <div class="np-list">${S.notifs.map((n, i) => `<button class="np-i ${n.read ? '' : 'new'}" style="--i:${i}" data-act="notif-open" data-id="${n.id}">
+        ${n.actor_id ? avatar(n.actor_id) : '<span class="av">B</span>'}<span class="grow"><b>${esc(notifText(n))}</b><span class="np-t">${esc(vTitle(n.video_id))}</span>
+        ${n.note ? `<small class="np-note">${esc(n.note)}</small>` : ''}<small class="muted">${fmtDateTime(n.created_at)}${n.deadline ? ` · ⏱ ${fmtDate(n.deadline)}` : ''}</small></span></button>`).join('') || `<div class="empty">${t('noNotifs')}</div>`}</div>
+    </div>` : ''}</div>`;
+}
+
 // ── render ──
 export function render() {
-  document.title = (TOOL.title ? t(TOOL.title) + ' · ' : '') + 'BGH';
+  document.title = (unread() ? `(${unread()}) ` : '') + (TOOL.title ? t(TOOL.title) + ' · ' : '') + 'BGH';
   if (!S.user) return renderAuth();
   if (!S.me || S.me.role === 'pending' || !S.me.active) return renderPending();
   if (!S.data) return;
@@ -111,15 +157,17 @@ export function render() {
       <span class="spacer"></span>
       ${TOOL.id !== 'hub' ? `<nav class="tool-switch">${toolLinks()}</nav>` : ''}
       ${langSwitch()}
+      ${bellHtml()}
       <div class="me">${avatar(S.me.id)}<span class="me-txt"><b>${esc(S.me.full_name)}</b><small>${t('role_' + S.me.role)}</small></span>
         <button class="xbtn" data-act="signout" title="${t('signOut')}">${ic('out', 16)}</button></div>
     </header>
     ${tabs.length ? `<nav class="tabs" aria-label="${t(TOOL.title)}">${tabs.map(x => `<a class="tab ${S.tab === x.id ? 'on' : ''}" href="#${x.id}">${ic(x.icon, 16)}<span>${t(x.label)}</span>${x.count ? `<span class="count">${x.count}</span>` : ''}</a>`).join('')}</nav>` : ''}
     <main class="main ${still ? 'noanim' : ''}"><div class="view">${TOOL.render(S.tab)}</div></main>`;
   keepScroll.forEach(([k, l, tp]) => { const el = document.querySelector(`[data-keep-scroll="${k}"]`); if (el) { el.scrollLeft = l; el.scrollTop = tp; } });
+  TOOL.afterRender?.();
 }
 function toolLinks() {
-  const m = S.me; const L = [['earnings.html', 'wallet', 'toolEarnings', 'earnings'], ['manage.html', 'film', 'toolManage', 'manage']];
+  const m = S.me; const L = [['earnings.html', 'wallet', 'toolEarnings', 'earnings'], ['manage.html', 'film', 'toolManage', 'manage'], ['review.html', 'play', 'toolReview', 'review']];
   if (m.role === 'admin' || m.role === 'manager' || m.role === 'smm' || m.role === 'ceo') L.push(['team.html', 'users', 'toolTeam', 'team']);
   return L.map(([href, icon, label, id]) => `<a class="tsw ${TOOL.id === id ? 'on' : ''}" href="${href}" title="${t(label)}">${ic(icon, 16)}<span>${t(label)}</span></a>`).join('');
 }
@@ -152,6 +200,7 @@ function renderPending() {
 
 // ── events ──
 document.addEventListener('click', async e => {
+  if (S.bell && !e.target.closest('.bell-w')) { S.bell = false; render(); }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, id = el.dataset.id;
   if (a === 'overlay' && e.target !== el) return;
@@ -160,6 +209,10 @@ document.addEventListener('click', async e => {
     case 'lang': setLang(el.dataset.l); closeModal(); return render();
     case 'signout': closeModal(); S.authMode = 'in'; return api.signOut();
     case 'refresh': return refresh();
+    case 'bell': S.bell = !S.bell; return render();
+    case 'notif-open': { const n = S.notifs.find(x => String(x.id) === id); if (n) openNotif(n); return; }
+    case 'notif-all': { const ids = S.notifs.filter(n => !n.read).map(n => n.id); S.notifs.forEach(n => { n.read = true; }); render(); return api.markRead(ids).catch(fail); }
+    case 'notif-perm': return Notification.requestPermission().then(() => render());
     case 'demo-reset': return api.resetDemo();
     case 'auth-toggle': S.authMode = S.authMode === 'up' ? 'in' : 'up'; return render();
     case 'forgot': {
@@ -185,6 +238,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && modalOpen()) closeModal();
+  else if (e.key === 'Escape' && S.bell) { S.bell = false; render(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button][data-act]')) { e.preventDefault(); e.target.click(); }
 });
 document.addEventListener('submit', async e => {

@@ -13,6 +13,10 @@ Internal website for BGH Agency, opened in any browser from a link, on a phone o
 
 **References:** anyone can attach links (Drive, Instagram, YouTube, TikTok, f.io…) or upload a video, image or PDF (max 50 MB, the Supabase free limit). They can do it when creating a video, when handing it off, or from the video window. References appear as chips on the board card, and uploaded videos play inside the website. Files go to a private Supabase Storage bucket (`refs`) and open through links that expire after one hour.
 
+**Editor progress:** on each video in editing, the editor presses "Where am I?" and records the date he started, how far he is (0–100 %) and a short note (e.g. "edit done up to 1:20, captions left"). The bar appears on cards, the board and the table, and each update is added to the video history. The start date fills itself when editing starts, and sending to review sets 100 %.
+
+**Notifications:** a bell in the header on every page. Whoever receives a video (hand-off, new video, change request, posted) gets a notification with the sender, the note and the deadline, and a click opens the video. The database writes them (trigger on video_events and videos), so nobody can skip them. While the website is open in the background, the browser can also show a system notification.
+
 **Hand-off:** each person presses one button when their step is done, and the video moves to the next person. A request for changes needs a note and increases the revision count. When an editor sends a video for review, they can add its price to their earnings in the same step.
 
 **Roles** (enforced in the database by `supabase/schema.sql`):

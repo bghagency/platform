@@ -2,13 +2,15 @@
 // Demo mode = the same API on localStorage, for local testing without any account.
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { canMove, can, REQUESTABLE } from './perms.js';
+import { playUrl, downloadUrl } from './media.js';
 
 export const mode = SUPABASE_URL && SUPABASE_ANON_KEY ? 'cloud' : 'demo';
 function check({ data, error }) { if (error) throw error; return data; }
+const PROGRESS_FIELDS = ['edit_started_on', 'edit_progress', 'progress_note'];
 const VIDEO_FIELDS = ['title', 'client_id', 'smm_id', 'filmmaker_id', 'editor_id', 'raw_footage', 'content_url', 'format', 'edit_style', 'brief', 'film_date', 'edit_deadline', 'post_date'];
 export const MAX_FILE = 50 * 1024 * 1024; // Supabase free plan: 50 MB per file
 const safeName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-80);
-const pick = (o, keys) => Object.fromEntries(keys.filter(k => k in o).map(k => [k, o[k] === '' && /(_id|_date|deadline)$/.test(k) ? null : o[k]]));
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => k in o).map(k => [k, o[k] === '' && /(_id|_date|_on|deadline)$/.test(k) ? null : o[k]]));
 
 // ───────────────────────── Cloud (Supabase) ─────────────────────────
 async function cloudApi() {
@@ -24,9 +26,10 @@ async function cloudApi() {
     async signOut() { await sb.auth.signOut(); },
     async me(uid) { return check(await sb.from('profiles').select('*').eq('id', uid).maybeSingle()); },
     async load() {
-      const [profiles, clients, videos, work, payments, refs] = await Promise.all([
-        all('profiles', 'created_at'), all('clients', 'created_at'), all('videos', 'updated_at'), all('work_items', 'done_on'), all('payments', 'paid_on'), all('video_refs', 'created_at')]);
-      return { profiles, clients, videos, work, payments, refs };
+      const [profiles, clients, videos, work, payments, refs, cuts] = await Promise.all([
+        all('profiles', 'created_at'), all('clients', 'created_at'), all('videos', 'updated_at'), all('work_items', 'done_on'), all('payments', 'paid_on'), all('video_refs', 'created_at'),
+        sb.from('cuts').select('*').order('version', { ascending: false }).then(r => r.error ? [] : r.data)]);
+      return { profiles, clients, videos, work, payments, refs, cuts };
     },
     async events(videoId) { return check(await sb.from('video_events').select('*').eq('video_id', videoId).order('created_at', { ascending: false })); },
     async notes() { return check(await sb.from('video_events').select('video_id,actor_id,note,to_status,created_at').neq('note', '').order('created_at', { ascending: false }).limit(2000)); },
@@ -59,6 +62,20 @@ async function cloudApi() {
       const d = check(await sb.storage.from('refs').createSignedUrl(ref.path, 3600));
       return d.signedUrl;
     },
+    async saveProgress(id, p) {
+      const row = { ...pick(p, PROGRESS_FIELDS), edit_progress: Math.max(0, Math.min(100, +p.edit_progress || 0)), progress_at: new Date().toISOString() };
+      check(await sb.from('videos').update(row).eq('id', id));
+      if (p.log) await sb.from('video_events').insert({ video_id: id, note: p.log });
+    },
+    async addCut(c) { return check(await sb.from('cuts').insert({ video_id: c.video_id, url: c.url, fps: +c.fps || 25, note: c.note || '' }).select().single()); },
+    async deleteCut(id) { check(await sb.from('cuts').delete().eq('id', id)); },
+    async cutSrc(cut) { return { play: playUrl(cut.url), download: downloadUrl(cut.url) }; },
+    async cutComments(cut_id) { return check(await sb.from('cut_comments').select('*').eq('cut_id', cut_id).order('at_sec')); },
+    async addCutComment(c) { check(await sb.from('cut_comments').insert({ cut_id: c.cut_id, video_id: c.video_id, at_sec: c.at_sec, body: c.body })); },
+    async resolveCutComment(id, resolved) { check(await sb.from('cut_comments').update({ resolved }).eq('id', id)); },
+    async deleteCutComment(id) { check(await sb.from('cut_comments').delete().eq('id', id)); },
+    async notifications() { return check(await sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(60)); },
+    async markRead(ids) { if (ids.length) check(await sb.from('notifications').update({ read: true }).in('id', ids)); },
     async comment(videoId, note, actor) { check(await sb.from('video_events').insert({ video_id: videoId, actor_id: actor, note })); },
     async saveWork(w) {
       const row = { person_id: w.person_id, client_id: w.client_id || null, video_id: w.video_id || null, title: w.title, price: w.price, done_on: w.done_on };
@@ -73,7 +90,7 @@ async function cloudApi() {
 }
 
 // ───────────────────────── Demo (localStorage) ─────────────────────────
-const KEY = 'bgh-platform-demo-v3';
+const KEY = 'bgh-platform-demo-v4';
 // Test password for the seeded demo accounts (demo mode only, never a real account).
 const DEMO_PW = 'bgh-demo-2026';
 const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -128,7 +145,10 @@ function seed() {
     { id: uid(), video_id: videos.find(v => v.title === 'Tutoriel gérant').id, kind: 'link', url: 'https://drive.google.com/drive/folders/demo', label: 'Logos + charte', path: '', created_by: 'u-manager', created_at: nowIso() },
   ];
   const accounts = profiles.map(p => ({ id: p.id, email: p.email, hash: null })); // null = DEMO_PW
-  return { profiles, accounts, clients, videos, events, work, payments, refs, session: null };
+  const tut = videos.find(v => v.title === 'Tutoriel gérant'); Object.assign(tut, { edit_started_on: iso(-3), edit_progress: 60, progress_note: 'Montage fini jusqu’à 2:10, reste les captions et la musique.', progress_at: nowIso() });
+  const gold = videos.find(v => v.title.startsWith('Golden')); Object.assign(gold, { edit_started_on: iso(-1), edit_progress: 20, progress_note: 'Dérushage fait, début du montage.', progress_at: nowIso() });
+  const notifs = [{ id: uid(), user_id: 'u-editor', video_id: videos.find(v => v.title === 'Témoignage patient').id, kind: 'handoff', from_status: 'to_film', to_status: 'ready_to_edit', actor_id: 'u-film', note: 'Rushes sur le Drive', deadline: iso(3), read: false, created_at: nowIso() }];
+  return { profiles, accounts, clients, videos, events, work, payments, refs, notifs, session: null };
 }
 
 // Demo files live in IndexedDB (localStorage is too small for video).
@@ -145,6 +165,19 @@ function idb(op, key, val) {
   });
 }
 
+// Same rule as notify_holders() in schema.sql: who must act when a video reaches its status.
+function holdersOf(db, v, actor) {
+  const ok = p => p.active && p.role !== 'pending' && p.id !== actor;
+  const pick1 = (id, role) => db.profiles.filter(p => ok(p) && (id ? p.id === id : p.role === role));
+  switch (v.status) {
+    case 'to_film': return pick1(v.filmmaker_id, 'filmmaker');
+    case 'ready_to_edit': case 'editing': case 'editor_revision': return pick1(v.editor_id, 'editor');
+    case 'internal_review': return db.profiles.filter(p => ok(p) && ['ceo', 'manager'].includes(p.role));
+    case 'client_review': case 'ready_to_post': return pick1(v.smm_id, 'smm');
+    case 'posted': return db.profiles.filter(p => ok(p) && [v.editor_id, v.smm_id].includes(p.id));
+  }
+  return [];
+}
 function demoApi() {
   let db = JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
   const listeners = [];
@@ -152,6 +185,7 @@ function demoApi() {
   const me = () => db.profiles.find(p => p.id === db.session);
   const need = ok => { if (!ok) throw new Error('not allowed'); };
   let authCb = () => {};
+  const notify = (v, kind, from, note, deadline) => holdersOf(db, v, db.session).forEach(p => (db.notifs ||= []).push({ id: uid(), user_id: p.id, video_id: v.id, kind, from_status: from, to_status: v.status, actor_id: db.session, note: note || '', deadline: deadline || null, read: false, created_at: nowIso() }));
   window.addEventListener('storage', e => { if (e.key === KEY) { db = JSON.parse(e.newValue) || seed(); listeners.forEach(f => f()); } });
   return {
     demo: true,
@@ -181,6 +215,7 @@ function demoApi() {
         work: db.work.filter(w => all || w.person_id === m.id).sort((a, b) => b.done_on.localeCompare(a.done_on)),
         payments: db.payments.filter(p => all || p.person_id === m.id).sort((a, b) => b.paid_on.localeCompare(a.paid_on)),
         refs: [...(db.refs ||= [])].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+        cuts: [...(db.cuts ||= [])].sort((a, b) => b.version - a.version),
       };
     },
     async events(videoId) { return db.events.filter(e => e.video_id === videoId).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
@@ -197,7 +232,7 @@ function demoApi() {
     async createVideo(v, status) {
       need(can.createVideo(me()) && ['to_film', 'ready_to_edit'].includes(status));
       const row = { id: uid(), raw_footage: '', content_url: '', format: '', edit_style: '', brief: '', revisions: 0, ...pick(v, VIDEO_FIELDS), status, created_by: me().id, created_at: nowIso(), updated_at: nowIso() };
-      db.videos.push(row); db.events.push({ id: uid(), video_id: row.id, actor_id: me().id, from_status: null, to_status: null, note: '', created_at: nowIso() });
+      db.videos.push(row); notify(row, 'new', null, '', null); db.events.push({ id: uid(), video_id: row.id, actor_id: me().id, from_status: null, to_status: null, note: '', created_at: nowIso() });
       commit(); return row;
     },
     async updateVideo(id, patch) {
@@ -212,7 +247,10 @@ function demoApi() {
       db.events.push({ id: uid(), video_id: id, actor_id: me().id, from_status: v.status, to_status: to, note: note || '', deadline: deadline || null, created_at: nowIso() });
       v.step_deadline = deadline || null;
       if (to === 'editor_revision') v.revisions = (v.revisions || 0) + 1;
-      v.status = to; v.updated_at = nowIso(); commit();
+      const from = v.status; v.status = to; v.updated_at = nowIso();
+      if (to === 'editing' && !v.edit_started_on) v.edit_started_on = iso(0);
+      if (!(from === 'ready_to_edit' && to === 'editing')) notify(v, to === 'posted' ? 'posted' : 'handoff', from, note, deadline);
+      commit();
     },
     async addRefLink(video_id, url, label) { (db.refs ||= []).push({ id: uid(), video_id, kind: 'link', url, label: label || '', path: '', created_by: me().id, created_at: nowIso() }); commit(); },
     async uploadRef(video_id, file, label) {
@@ -222,6 +260,37 @@ function demoApi() {
     },
     async deleteRef(ref) { const m = me(); need(ref.created_by === m.id || can.anyMove(m)); db.refs = db.refs.filter(r => r.id !== ref.id); if (ref.kind === 'file') await idb('delete', ref.path); commit(); },
     async refUrl(ref) { if (ref.kind === 'link') return ref.url; const f = await idb('get', ref.path); if (!f) throw new Error('file missing'); return URL.createObjectURL(f); },
+    async saveProgress(id, p) {
+      const v = db.videos.find(x => x.id === id); const m = me(); need(can.editVideo(m) || v.editor_id === m.id);
+      Object.assign(v, pick(p, PROGRESS_FIELDS), { edit_progress: +p.edit_progress || 0, progress_at: nowIso(), updated_at: nowIso() });
+      if (p.log) db.events.push({ id: uid(), video_id: id, actor_id: m.id, from_status: null, to_status: null, note: p.log, created_at: nowIso() });
+      commit();
+    },
+    async addCut(c, file) {
+      const m = me(), v = db.videos.find(x => x.id === c.video_id); need(can.editVideo(m) || v.editor_id === m.id);
+      let url = c.url;
+      if (file) { const fid = uid(); await idb('put', fid, file); url = 'idb:' + fid; }
+      const cut = { id: uid(), video_id: c.video_id, version: (db.cuts ||= []).filter(x => x.video_id === c.video_id).reduce((n, x) => Math.max(n, x.version), 0) + 1, url, fps: +c.fps || 25, note: c.note || '', created_by: m.id, created_at: nowIso() };
+      db.cuts.push(cut);
+      db.profiles.filter(p => p.active && p.id !== m.id && (['ceo', 'manager'].includes(p.role) || p.id === v.smm_id)).forEach(p => (db.notifs ||= []).push({ id: uid(), user_id: p.id, video_id: v.id, cut_id: cut.id, kind: 'cut', actor_id: m.id, note: cut.note, read: false, created_at: nowIso() }));
+      commit(); return cut;
+    },
+    async deleteCut(id) { const m = me(), c = db.cuts.find(x => x.id === id); need(c.created_by === m.id || can.anyMove(m)); db.cuts = db.cuts.filter(x => x.id !== id); db.ccs = (db.ccs || []).filter(x => x.cut_id !== id); commit(); },
+    async cutSrc(cut) {
+      if (!cut.url.startsWith('idb:')) return { play: playUrl(cut.url), download: downloadUrl(cut.url) };
+      const f = await idb('get', cut.url.slice(4)); if (!f) throw new Error('file missing'); const u = URL.createObjectURL(f); return { play: u, download: u };
+    },
+    async cutComments(cut_id) { return (db.ccs ||= []).filter(x => x.cut_id === cut_id).sort((a, b) => a.at_sec - b.at_sec); },
+    async addCutComment(c) {
+      const m = me(), v = db.videos.find(x => x.id === c.video_id);
+      (db.ccs ||= []).push({ id: uid(), cut_id: c.cut_id, video_id: c.video_id, at_sec: +c.at_sec, body: c.body, resolved: false, created_by: m.id, created_at: nowIso() });
+      if (v.editor_id && v.editor_id !== m.id) (db.notifs ||= []).push({ id: uid(), user_id: v.editor_id, video_id: v.id, cut_id: c.cut_id, kind: 'comment', actor_id: m.id, note: c.body, at_sec: +c.at_sec, read: false, created_at: nowIso() });
+      commit();
+    },
+    async resolveCutComment(id, resolved) { db.ccs.find(x => x.id === id).resolved = resolved; commit(); },
+    async deleteCutComment(id) { const m = me(), c = db.ccs.find(x => x.id === id); need(c.created_by === m.id || can.anyMove(m)); db.ccs = db.ccs.filter(x => x.id !== id); commit(); },
+    async notifications() { return (db.notifs ||= []).filter(n => n.user_id === db.session).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 60); },
+    async markRead(ids) { (db.notifs ||= []).forEach(n => { if (ids.includes(n.id) && n.user_id === db.session) n.read = true; }); commit(); },
     async comment(videoId, note) { db.events.push({ id: uid(), video_id: videoId, actor_id: me().id, from_status: null, to_status: null, note, created_at: nowIso() }); commit(); },
     async saveWork(w) {
       const m = me(); const admin = m.role === 'admin';

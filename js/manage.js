@@ -2,7 +2,8 @@
 import { start, S, t, esc, ic, avatar, who, run, api, openModal, closeModal, mh, todayIso, pname, clientName, dueChip, linkOut, daysTo, render, fail, toast, refresh } from './core.js';
 import { fmtDate, fmtShort, fmtDateTime, getLang, locale } from './i18n.js';
 import { STATUSES, STATUS_COLORS, ROLES, can, canMove, NEXT, holder, isMine, currentDeadline, PLANNED } from './perms.js';
-import { MAX_FILE } from './api.js';
+import { MAX_FILE, mode } from './api.js';
+import { FPS, isDrive } from './media.js';
 
 const X = S.extra; X.collapsed ??= { posted: true }; X.sort ??= { k: 'updated_at', dir: -1 }; X.month ??= todayIso().slice(0, 7); X.notes ??= [];
 const FORMATS = ['Reel 9:16', 'TikTok 9:16', 'Story 9:16', 'YouTube 16:9', 'Short 9:16', 'Post 1:1', 'Ad 4:5'];
@@ -24,6 +25,28 @@ function refKind(r) {
 }
 const refChip = r => { const [k, i, name] = refKind(r); return `<button type="button" class="ref-chip k-${k}" data-act="open-ref" data-id="${r.id}" title="${esc(r.label || name)}"><span>${i}</span>${esc((r.label || name).slice(0, 22))}</button>`; };
 const refsChips = (id, max = 3) => { const rs = refsOf(id); if (!rs.length) return ''; return `<div class="refs-row">${rs.slice(0, max).map(refChip).join('')}${rs.length > max ? `<span class="tiny">+${rs.length - max}</span>` : ''}</div>`; };
+// ── Editor progress ──
+const EDIT_STEPS = ['ready_to_edit', 'editing', 'editor_revision'];
+const canProgress = v => EDIT_STEPS.includes(v.status) && (v.editor_id === S.me.id || can.editVideo(S.me));
+const showProgress = v => v.status !== 'posted' && (v.edit_progress > 0 || v.edit_started_on) && STATUSES.indexOf(v.status) <= STATUSES.indexOf('internal_review');
+function progressBar(v, mini) {
+  if (!showProgress(v)) return '';
+  const p = v.edit_progress || 0;
+  if (mini) return `<span class="pmini" title="${t('progress')} ${p}%"><i style="width:${p}%"></i></span><span class="tiny">${p}%</span>`;
+  return `<div class="prog"><div class="prog-top"><b>✂️ ${p}%</b>${v.edit_started_on ? `<small class="muted">${t('startedOn')} ${fmtShort(v.edit_started_on)}</small>` : ''}${v.progress_at ? `<small class="dim">· ${fmtDateTime(v.progress_at)}</small>` : ''}</div>
+    <div class="pbar"><i style="width:${p}%"></i></div>${v.progress_note ? `<small class="prog-note">${esc(v.progress_note)}</small>` : ''}</div>`;
+}
+function openProgress(id) {
+  const v = S.data.videos.find(x => x.id === id), p = v.edit_progress || 0;
+  openModal(`<form class="stack" data-form="progress" data-id="${id}">${mh('✂️ ' + t('progressTitle'))}
+    <p class="muted" style="margin:0"><b style="color:var(--paper)">${esc(v.title)}</b></p>
+    <label class="field"><span>${t('startedOn')}</span><input class="input" type="date" name="edit_started_on" value="${v.edit_started_on || todayIso()}" required></label>
+    <div class="field"><span>${t('howFar')} · <b class="pval">${p}%</b></span>
+      <input type="range" class="range" name="edit_progress" min="0" max="100" step="5" value="${p}" data-act-change="prog-range">
+      <div class="seg prog-quick">${[10, 25, 50, 75, 90].map(n => `<button type="button" class="btn sm ghost" data-act="prog-set" data-n="${n}">${n}%</button>`).join('')}</div></div>
+    <label class="field"><span>${t('whereAt')}</span><textarea class="input" name="progress_note" placeholder="${t('whereAtPh')}">${esc(v.progress_note || '')}</textarea></label>
+    <div class="modal-f"><button type="button" class="btn ghost" data-act="close">${t('cancel')}</button><button class="btn primary">${t('save')}</button></div></form>`);
+}
 const holderHtml = v => { const h = holder(v); return !h ? '' : h.id ? who(h.id) : `<span class="chip">${t('role_' + h.role)}</span>`; };
 
 function filtered() {
@@ -55,8 +78,9 @@ function taskCard(v, other, i = 0) {
     <button type="button" class="task-t" data-act="open-video" data-id="${v.id}">${esc(v.title)}</button>
     <div class="meta">${v.client_id ? `<span>${esc(clientName(v.client_id))}</span>` : ''}${v.format ? `<span class="chip">${esc(v.format)}</span>` : ''}${v.edit_style ? `<span class="chip">${esc(v.edit_style)}</span>` : ''}${other ? `<span class="spacer"></span>${holderHtml(v)}` : ''}</div>
     ${v.status === 'editor_revision' && lastNote ? `<div class="task-note"><b>↺ ${esc(pname(lastNote.actor_id))}:</b> ${esc(lastNote.note)}</div>` : v.brief ? `<p class="task-brief">${esc(v.brief.slice(0, 160))}${v.brief.length > 160 ? '…' : ''}</p>` : ''}
+    ${progressBar(v)}
     ${linkChips(v) || refsOf(v.id).length ? `<div class="refs-row">${linkChips(v)}${refsOf(v.id).slice(0, 4).map(refChip).join('')}</div>` : ''}
-    ${other ? '' : `<div class="task-act">${moveBtns(v)}<button type="button" class="btn ghost" data-act="open-video" data-id="${v.id}">${t('open')}</button></div>`}
+    ${other ? '' : `<div class="task-act">${moveBtns(v)}${canProgress(v) ? `<button type="button" class="btn ghost" data-act="progress" data-id="${v.id}">✂️ ${t('progressBtn')}</button>` : ''}<button type="button" class="btn ghost" data-act="open-video" data-id="${v.id}">${t('open')}</button></div>`}
   </article>`;
 }
 function filterBar(extra = '') {
@@ -74,7 +98,7 @@ const cell = (url) => url ? linkOut(url) : '<span class="dim">—</span>';
 function nameCell(v) {
   const c = commentCount(v.id);
   return `<button class="nm-btn" data-act="open-video" data-id="${v.id}">${esc(v.title)}</button>
-    ${c ? `<span class="tiny" title="${t('comments')}">💬 ${c}</span>` : ''}${v.revisions ? `<span class="tiny warn" title="${t('revisionsN')}">↺ ${v.revisions}</span>` : ''}${refsOf(v.id).length ? `<span class="tiny" title="${t('refs')}">📎 ${refsOf(v.id).length}</span>` : ''}`;
+    ${c ? `<span class="tiny" title="${t('comments')}">💬 ${c}</span>` : ''}${v.revisions ? `<span class="tiny warn" title="${t('revisionsN')}">↺ ${v.revisions}</span>` : ''}${refsOf(v.id).length ? `<span class="tiny" title="${t('refs')}">📎 ${refsOf(v.id).length}</span>` : ''}${showProgress(v) ? `<span class="d-block">${progressBar(v, true)}</span>` : ''}`;
 }
 
 const VIEWS = {
@@ -134,6 +158,7 @@ const VIEWS = {
           <b>${esc(v.title)}</b>
           <div class="meta">${v.client_id ? `<span>${esc(clientName(v.client_id))}</span>` : ''}${v.format ? `<span class="chip">${esc(v.format)}</span>` : ''}</div>
           <div class="meta">${holderHtml(v)}<span class="spacer"></span>${v.status !== 'posted' ? dueChip(currentDeadline(v)) : ''}</div>
+          ${showProgress(v) ? `<div class="meta">${progressBar(v, true)}</div>` : ''}
           ${refsChips(v.id)}
           ${commentCount(v.id) || v.revisions ? `<div class="meta">${commentCount(v.id) ? `<span class="tiny">💬 ${commentCount(v.id)}</span>` : ''}${v.revisions ? `<span class="tiny warn">↺ ${v.revisions}</span>` : ''}</div>` : ''}
         </div>`).join('')}</div></section>`;
@@ -248,11 +273,13 @@ async function openVideo(id, keepScroll) {
       ${can.anyMove(m) ? `<select class="input sm" data-act-change="move-any" data-id="${v.id}"><option value="">${t('act_moveTo')}</option>${STATUSES.filter(s => s !== v.status).map(s => `<option value="${s}">${t('st_' + s)}</option>`).join('')}</select>` : ''}
     </div>
     <div class="vgrid">
-      <div>${full || links ? `<form class="stack" data-form="edit-video" data-id="${v.id}">${videoFields(v, links)}
+      <div>${showProgress(v) || canProgress(v) ? `<div class="sec-t first">✂️ ${t('progressTitle')}</div>${progressBar(v) || `<p class="small muted">${t('noProgress')}</p>`}
+          ${canProgress(v) ? `<button type="button" class="btn sm" data-act="progress" data-id="${v.id}" style="margin:8px 0 14px">${t('progressBtn')}</button>` : ''}` : ''}
+        ${full || links ? `<form class="stack" data-form="edit-video" data-id="${v.id}">${videoFields(v, links)}
           ${links ? readOnly(v) : ''}
           <div class="modal-f">${can.deleteVideo(m) ? `<button type="button" class="btn danger" data-act="del-video" data-id="${v.id}">${t('delete')}</button>` : ''}<span class="spacer"></span><button class="btn primary">${t('save')}</button></div></form>`
         : `<div class="stack">${readOnly(v, true)}</div>`}</div>
-      <div><div class="sec-t first">📎 ${t('refs')} <span class="muted">${refsOf(v.id).length || ''}</span></div>
+      <div>${cutsBlock(v)}<div class="sec-t">📎 ${t('refs')} <span class="muted">${refsOf(v.id).length || ''}</span></div>
         ${refsBlock(v)}
         <div class="sec-t">${t('history')}</div>
         <form class="row" data-form="comment" data-id="${v.id}" style="margin-bottom:12px"><input class="input" name="note" placeholder="${t('addComment')}" style="flex:1" required><button class="btn sm">${t('add')}</button></form>
@@ -267,6 +294,26 @@ async function openVideo(id, keepScroll) {
       ${e.to_status ? ` · ${stChip(e.from_status)} <span class="muted">${getLang() === 'ar' ? '←' : '→'}</span> ${stChip(e.to_status)}` : e.note ? '' : ` · <span class="muted">${t('created')}</span>`}
       <small>${fmtDateTime(e.created_at)}${e.deadline ? ` · ⏱ ${fmtDate(e.deadline)}` : ''}</small>${e.note ? `<div class="nt">${esc(e.note)}</div>` : ''}</div></div>`).join('') || `<div class="muted small">${t('empty')}</div>`;
   } catch (e) { fail(e); }
+}
+// ── Final cut versions (review page) ──
+const cutsOf = id => (S.data.cuts || []).filter(c => c.video_id === id).sort((a, b) => b.version - a.version);
+const canAddCut = v => can.editVideo(S.me) || v.editor_id === S.me.id;
+const fpsSel = (val = 25) => `<select class="input sm" name="fps" title="fps">${FPS.map(f => `<option value="${f}" ${+val === f ? 'selected' : ''}>${f} fps</option>`).join('')}</select>`;
+const cutInputs = () => `<input class="input sm" name="cut_url" type="url" dir="ltr" placeholder="${t('cutUrlPh')}">${fpsSel()}
+  ${mode === 'demo' ? `<label class="btn sm file-btn">📁 ${t('uploadVideo')}<input type="file" name="cut_file" accept="video/*" data-act-change="file-picked" hidden></label><span class="file-name small muted"></span>` : ''}`;
+function cutsBlock(v) {
+  const cs = cutsOf(v.id);
+  if (!cs.length && !canAddCut(v)) return '';
+  return `<div class="sec-t first">🎬 ${t('finalCut')} <span class="muted">${cs.length || ''}</span></div>
+    <div class="refs-list">${cs.map(c => `<div class="ref-item k-fio"><span class="ref-ic">▶</span><div class="grow"><b>V${c.version}${c.note ? ' · ' + esc(c.note.slice(0, 40)) : ''}</b><small>${esc(pname(c.created_by))} · ${fmtDateTime(c.created_at)} · ${c.fps} fps</small></div>
+      <a class="btn sm primary" href="review.html?cut=${c.id}">${t('reviewOpen')}</a></div>`).join('') || `<div class="muted small">${t('noCuts')}</div>`}</div>
+    ${canAddCut(v) ? `<form class="ref-add" data-form="add-cut" data-id="${v.id}">${cutInputs()}<input class="input sm" name="cut_note" placeholder="${t('cutNotePh')}"><button class="btn sm primary">${t('add')}</button></form>` : ''}`;
+}
+async function saveCut(videoId, f) {
+  const url = (f.get('cut_url') || '').trim(), file = f.get('cut_file');
+  if (!url && !(file && file.size)) return null;
+  if (url && !/^https?:\/\//i.test(url)) throw new Error(t('badUrl'));
+  return api.addCut({ video_id: videoId, url, fps: f.get('fps'), note: (f.get('cut_note') || f.get('note') || '').trim() }, file && file.size ? file : null);
 }
 function refsBlock(v) {
   const rs = refsOf(v.id), m = S.me;
@@ -314,6 +361,7 @@ function openMove(id, to, label) {
   openModal(`<form class="stack" data-form="move" data-id="${id}" data-to="${to}">${mh(`${t(label)}`)}
     <div class="move-line">${stChip(v.status)} <span class="muted">${getLang() === 'ar' ? '←' : '→'}</span> ${stChip(to)}</div>
     <p class="muted" style="margin:0"><b style="color:var(--paper)">${esc(v.title)}</b>${nextHolderName(v, to) ? ` · ${t('handTo')}: ${nextHolderName(v, to)}` : ''}</p>
+    ${to === 'internal_review' && canAddCut(v) ? `<div class="field earn-box"><span>🎬 ${t('finalCut')} (${t('cutHint')})</span><div class="ref-add">${cutInputs()}</div></div>` : ''}
     ${to === 'internal_review' || to === 'client_review' ? fieldLink(v) : ''}
     ${to !== 'posted' ? `<label class="field"><span>⏱ ${t('nextDeadline')}</span><input class="input" type="date" name="deadline" value="${v[PLANNED[to]] || ''}"></label>` : ''}
     <label class="field"><span>${changes ? t('changesNote') : t('noteOptional')}</span><textarea class="input" name="note" ${changes ? 'required' : ''}></textarea></label>
@@ -368,7 +416,10 @@ start({
     { id: 'dashboard', icon: 'dash', label: 'm_dashboard' },
   ],
   render: tab => VIEWS[tab](),
-  afterRefresh() { if (openId && document.querySelector(`.overlay:not(.out) .modal[data-video="${openId}"]`)) openVideo(openId); },
+  afterRefresh() {
+    const q = new URLSearchParams(location.search).get('v');
+    if (q) { history.replaceState(null, '', location.pathname + location.hash); if (S.data.videos.some(v => v.id === q)) return openVideo(q); }
+    if (openId && document.querySelector(`.overlay:not(.out) .modal[data-video="${openId}"]`)) openVideo(openId); },
   onClick(a, el) {
     const id = el.dataset.id;
     switch (a) {
@@ -382,26 +433,39 @@ start({
       case 'open-ref': return openRef(id);
       case 'del-ref': { const r = S.data.refs.find(x => x.id === id); if (confirm(t('confirmDelete'))) run(() => api.deleteRef(r), t('deleted')); return; }
       case 'flow': S.filters.status = S.filters.status === el.dataset.s ? '' : el.dataset.s; return render();
+      case 'progress': return openProgress(id);
+      case 'prog-set': { const r = el.form.edit_progress; r.value = el.dataset.n; el.form.querySelector('.pval').textContent = r.value + '%'; return; }
       case 'filter-editor': S.filters.editor = id; location.hash = 'board'; return;
     }
   },
+  onInput(el) { if (el.dataset.actChange === 'prog-range') el.form.querySelector('.pval').textContent = el.value + '%'; },
   onChange(a, el) {
     if (a === 'move-any' && el.value) openMove(el.dataset.id, el.value, 'act_moveTo');
     if (a === 'file-picked') { const n = el.closest('form, .ref-add').querySelector('.file-name'); const f = el.files[0]; if (n) n.textContent = f ? f.name + (f.size > MAX_FILE ? ' ⚠ ' + t('fileTooBig') : '') : ''; }
     if (a === 'log-toggle') el.form.price.required = el.checked;
+    if (a === 'prog-range') el.form.querySelector('.pval').textContent = el.value + '%';
   },
   async onSubmit(kind, form, f) {
     const id = form.dataset.id;
     if (kind === 'new-video') { if (await run(async () => { const row = await api.createVideo(readFields(f), f.get('status')); await saveRefs(row.id, f); }, t('saved'))) closeModal(); }
     if (kind === 'edit-video') { if (await run(() => api.updateVideo(id, readFields(f)), t('saved'))) openVideo(id); }
+    if (kind === 'add-cut') { try { const c = await saveCut(id, f); if (c) { toast(t('saved')); await refresh(); openVideo(id); } } catch (e) { fail(e); } }
     if (kind === 'add-ref') { try { if (await saveRefs(id, f)) { toast(t('saved')); await refresh(); openVideo(id); } } catch (e) { fail(e); } }
+    if (kind === 'progress') {
+      const pct = +f.get('edit_progress'), note = f.get('progress_note').trim();
+      if (await run(() => api.saveProgress(id, { edit_started_on: f.get('edit_started_on'), edit_progress: pct, progress_note: note, log: `✂️ ${pct}%${note ? ' — ' + note : ''}` }), t('saved'))) {
+        if (openId === id) openVideo(id); else closeModal();
+      }
+    }
     if (kind === 'comment') { if (await run(() => api.comment(id, f.get('note').trim(), S.me.id))) openVideo(id); }
     if (kind === 'move') {
       const v = S.data.videos.find(x => x.id === id), to = form.dataset.to;
       const ok = await run(async () => {
         if (f.has('content_url') && f.get('content_url').trim() !== (v.content_url || '')) await api.updateVideo(id, { content_url: f.get('content_url').trim() });
         await saveRefs(id, f);
+        if (to === 'internal_review') await saveCut(id, f);
         await api.moveVideo(id, to, f.get('note').trim(), f.get('deadline') || null);
+        if (to === 'internal_review' && v.editor_id === S.me.id && (v.edit_progress || 0) < 100) await api.saveProgress(id, { edit_started_on: v.edit_started_on || todayIso(), edit_progress: 100, progress_note: v.progress_note || '' });
         if (f.get('log') && +f.get('price') > 0) await api.saveWork({ person_id: S.me.id, video_id: id, client_id: v.client_id, title: v.title, price: +f.get('price'), done_on: f.get('done_on') || todayIso() });
       }, t('saved'));
       if (ok) { closeModal(); openId = null; }
